@@ -9,8 +9,8 @@ Evidence paths are relative to the repository root.
 |---|---|---|---|---|---|---|
 | REL-01 | high | Evidence contract: matrix/targets/artifact/schema/freshness/files/scenarios/skips/budgets all validated | python | `tests/test_reliability_evidence.py` (33 cases) | pr | `artifacts/reliability/<run>/local/` |
 | REL-02 | high | Nearest-rank percentiles never exceed the observed max | python | `tests/test_reliability_evidence.py::PercentileTests` | pr | same |
-| REL-03 | high | Accepted-answer hook p95/p99 budgets at 0/1k/10k/100k history, >=500 samples (release) | python | `python3 dev/perf_runtime.py --profile release` | release | lane `metrics.json` |
-| REL-04 | high | Warm 100k-vs-1k p95 ratio <=2x, absolute budget still met | python | `dev/perf_runtime.py` (`warm_review_scaling`) | release | same |
+| REL-03 | high | Accepted-answer hook p95 budget at 0/1k/10k/100k history; p99 gated only at >=500 samples; >=500 samples (release) | python | `python3 dev/perf_runtime.py --profile release` | release | lane `metrics.json` |
+| REL-04 | high | Warm 100k-vs-1k p95 ratio <=2x when 100k p95 is above the 5 ms noise floor, absolute budget still met | python | `dev/perf_runtime.py` (`warm_review_scaling`) | release | same |
 | REL-05 | high | Reward completion p95 <=250 ms from durable append to displayed state | python+native | `dev/perf_runtime.py`; `ui-deferred-rewards` journey | nightly | lane record |
 | REL-06 | high | 100k late-retraction rebuild <=8 s target / <=10 s gate; review stays responsive | python+native | `dev/perf_runtime.py`; `ui-rebuild-review` journey | release | lane record |
 | REL-07 | medium | Event-loop lag p95 <=50 ms, no stall >200 ms | native | platform lane journeys (deferred rewards + rebuild) | nightly | lane record |

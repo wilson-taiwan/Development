@@ -30,6 +30,12 @@
     "decision": "An event_loop_lag max miss (budget:event_loop_lag:max:median_rep:<x>, or the pooled fallback budget:event_loop_lag:max:<x>) on a macOS runner is a documented warning, not a release gate: evaluated via scope_macos_lag_max() for nightly and release profiles only, and only while the observed value the verdict used stays <= macos_max_scope_limit_ms (300.0, 1.5x the ceiling) AND the paired control is present with observed - control <= macos_max_scope_control_delta_ms (100.0). A missing control, max:backstop: failures, p95 lag failures and every Linux/Windows lane keep failing. The 200 ms ceiling and 50 ms control delta are unchanged on every lane; the numbers stay in the payload and the scoping itself is recorded as a warning.",
     "evidence": "Nightly 39936385911 (2026-10-23), macos-23.10-qt6, native-performance failed only on budget:event_loop_lag:max:median_rep:200.478 (limit 200.0): addon rep maxima 177.897 / 200.535 / 200.478 (median 200.478) vs control rep maxima 149.072 / 145.775 / 173.061 (median 149.072), delta 51.4 vs 50.0. The macOS runner alone costs ~145-175 ms max lag with no addon (Linux/Windows controls ~8-25 ms), leaving the lane almost no headroom under 200 ms. Recent macOS medians: 164 vs 154 (10-22 mac-23), 192 vs 157 (10-22 mac-26), 206.2 (green run 39020828590 mac-23), 198.9 vs 151.0 (39405375634 mac-23)."
   },
+  "perf_noise_floor_amendment": {
+    "date": "2026-12-26",
+    "approved_by": "Wilson",
+    "decision": "Do not gate pure-engine performance on numbers too small or too sparsely sampled to be meaningful. accepted_answer_hook p99 is enforced only when a history size has at least p99_min_samples (500) samples; below that p95 remains the gate and p99 is recorded but not gated. warm_review_scaling is enforced only when the absolute p95 at 100k history exceeds noise_floor_ms (5.0); below that the ratio is recorded but not gated. The 20 ms p95 limit, 50 ms p99 limit and 2.0 ratio limit are unchanged. Missing metrics, sample-floor failures on release, and any miss above the noise floors keep failing.",
+    "evidence": "Nightly 51942551546 (2026-12-26): accepted_answer_hook p99 at 100000 = 55.967 ms from one outlier in 50 samples (p50 0.265, p95 0.436, max 55.967); with n=50 the nearest-rank p99 is the sample maximum. Earlier shared-role ratio failures were all sub-2 ms differences: 48109393065 (2.147, p95 1.202 -> 2.581 ms), 49410994848 (2.537, 0.611 -> 1.55 ms), 50284358147 (2.582, 0.638 -> 1.647 ms). The 2026-09-14 release-profile ratio was adjudicated load noise after five sequential runs gave 0.958 / 0.877 / 1.598 / 1.046 / 2.42."
+  },
   "note": "Fixed acceptance targets from the AnkiScape reliability plan. These are not measured promises; changing one requires a documented plan amendment. Disk-full/locked-db failures are tested for safe degradation, not expected to meet normal successful-write latency.",
   "budgets": {
     "accepted_answer_hook": {
@@ -39,6 +45,7 @@
       "limit": 20.0,
       "p99_metric": "p99_ms",
       "p99_limit": 50.0,
+      "p99_min_samples": 500,
       "min_samples": 500
     },
     "event_loop_lag": {
@@ -64,6 +71,7 @@
       "description": "Warm append-only review at 100k vs 1k history",
       "metric": "p95_ratio_100000_over_1000",
       "limit": 2.0,
+      "noise_floor_ms": 5.0,
       "kind": "derived"
     },
     "warm_shell_open": {

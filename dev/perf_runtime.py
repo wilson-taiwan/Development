@@ -442,6 +442,7 @@ def _evaluate(metrics, profile: str, no_gate: bool):
     hook = metrics.get("accepted_answer_hook") or {}
     cfg = BUDGETS["accepted_answer_hook"]
     enforce = profile == "release"
+    p99_min_samples = int(cfg.get("p99_min_samples", 0) or 0)
     for size in cfg["history_sizes"]:
         entry = hook.get(str(size)) or {}
         if enforce and entry.get("samples", 0) < cfg["min_samples"]:
@@ -449,11 +450,24 @@ def _evaluate(metrics, profile: str, no_gate: bool):
                             f"{entry.get('samples')}")
         if entry.get("p95_ms", 1e9) > cfg["limit"]:
             failures.append(f"accepted_answer_hook:p95:{size}:{entry.get('p95_ms')}")
-        if entry.get("p99_ms", 1e9) > cfg["p99_limit"]:
+        if (p99_min_samples <= int(entry.get("samples", 0) or 0)
+                and entry.get("p99_ms", 1e9) > cfg["p99_limit"]):
             failures.append(f"accepted_answer_hook:p99:{size}:{entry.get('p99_ms')}")
     ratio = (metrics.get("warm_review_scaling") or {}).get(
         "p95_ratio_100000_over_1000")
-    if ratio is None or ratio > BUDGETS["warm_review_scaling"]["limit"]:
+    scaling = BUDGETS["warm_review_scaling"]
+    large_p95 = (metrics.get("warm_review_scaling") or {}).get("p95_100000_ms")
+    if large_p95 is None:
+        large_p95 = (hook.get("100000") or {}).get("p95_ms")
+    below_floor = False
+    floor = scaling.get("noise_floor_ms")
+    if floor is not None and large_p95 is not None:
+        try:
+            below_floor = float(large_p95) <= float(floor)
+        except (TypeError, ValueError):
+            below_floor = False
+    if (ratio is None
+            or (ratio > scaling["limit"] and not below_floor)):
         failures.append(f"warm_review_scaling:ratio:{ratio}")
     reward = metrics.get("reward_completion") or {}
     if enforce and reward.get("samples", 0) < BUDGETS["reward_completion"]["min_samples"]:

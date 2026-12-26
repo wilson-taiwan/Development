@@ -269,7 +269,9 @@ def evaluate_budgets(metrics: Dict[str, Any], budgets: Dict[str, Any], *,
                 _fail("accepted_answer_hook", f"samples:{size}:{samples}")
             if _num(entry.get("p95_ms")) > _num(hook["limit"]):
                 _fail("accepted_answer_hook", f"p95:{size}:{entry.get('p95_ms')}")
-            if _num(entry.get("p99_ms")) > _num(hook["p99_limit"]):
+            p99_min_samples = int(hook.get("p99_min_samples", 0) or 0)
+            if (samples >= p99_min_samples
+                    and _num(entry.get("p99_ms")) > _num(hook["p99_limit"])):
                 _fail("accepted_answer_hook", f"p99:{size}:{entry.get('p99_ms')}")
 
     # warm_review_scaling: derived p95 ratio 100k / 1k.
@@ -283,8 +285,19 @@ def evaluate_budgets(metrics: Dict[str, Any], budgets: Dict[str, Any], *,
             ratio = float(large) / float(small)
         if ratio is None:
             _fail("warm_review_scaling", "not_measured")
-        elif _num(ratio) > _num(cfg["warm_review_scaling"]["limit"]):
-            _fail("warm_review_scaling", f"ratio:{round(float(ratio), 3)}")
+        else:
+            floor = cfg["warm_review_scaling"].get("noise_floor_ms")
+            large_p95 = metrics.get("warm_review_scaling", {}).get(
+                "p95_100000_ms", large)
+            below_floor = False
+            if floor is not None and large_p95 is not None:
+                try:
+                    below_floor = float(large_p95) <= float(floor)
+                except (TypeError, ValueError):
+                    below_floor = False
+            if (_num(ratio) > _num(cfg["warm_review_scaling"]["limit"])
+                    and not below_floor):
+                _fail("warm_review_scaling", f"ratio:{round(float(ratio), 3)}")
 
     # reward_completion
     if "reward_completion" in cfg:

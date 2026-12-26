@@ -142,6 +142,10 @@ same file. Native journeys: `fresh`, `upgrade`, `undo`, `catchup`, `sync`,
 p95/p99, event-loop lag, scaling ratio, shell timing, reward completion,
 100k rebuild, idle CPU, endurance memory). `dev/perf_runtime.py` measures the
 pure/live pipeline; native lanes supply event-loop, CPU and UI-cycle numbers.
+The `perf_noise_floor_amendment` in that file keeps the limits but avoids
+gating on statistically meaningless small numbers: p99 applies only at
+>=500 samples, and the 100k-vs-1k scaling ratio applies only above a 5 ms
+absolute p95.
 
 ### 2026-09-14 amendment (approved by Wilson)
 

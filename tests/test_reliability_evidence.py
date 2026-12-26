@@ -34,6 +34,7 @@ def _load(name: str, relative: str):
 
 REL = _load("ankiscape_reliability_under_test", "dev/reliability.py")
 BENCH = _load("ankiscape_perf_bench_under_test", "dev/perf_bench.py")
+PERF = _load("ankiscape_perf_runtime_under_test", "dev/perf_runtime.py")
 FETCH = _load("ankiscape_fetch_runtimes_under_test", "dev/fetch_runtimes.py")
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
@@ -131,9 +132,10 @@ BUDGETS = {
             "history_sizes": [0, 1000, 10000, 100000],
             "metric": "p95_ms", "limit": 20.0,
             "p99_metric": "p99_ms", "p99_limit": 50.0,
+            "p99_min_samples": 500,
             "min_samples": 500},
         "warm_review_scaling": {"metric": "p95_ratio_100000_over_1000",
-                                "limit": 2.0},
+                                "limit": 2.0, "noise_floor_ms": 5.0},
         "reward_completion": {"metric": "p95_ms", "limit": 250.0,
                               "min_samples": 500},
         "late_retraction_rebuild": {"metric": "max_ms", "target": 8000.0,
@@ -841,6 +843,46 @@ class BudgetEvaluationTests(unittest.TestCase):
         self.assertTrue(any("accepted_answer_hook:p95:100000" in f for f in failures),
                         failures)
 
+    def test_p99_outlier_below_sample_floor_does_not_fail(self):
+        metrics = {
+            "accepted_answer_hook": {
+                "0": {"samples": 200, "p95_ms": 0.5, "p99_ms": 3.0},
+                "1000": {"samples": 200, "p95_ms": 0.5, "p99_ms": 3.0},
+                "10000": {"samples": 200, "p95_ms": 0.5, "p99_ms": 3.0},
+                "100000": {"samples": 50, "p95_ms": 0.436, "p99_ms": 55.967},
+            },
+            "warm_review_scaling": {"p95_ratio_100000_over_1000": 0.8},
+            "reward_completion": {"samples": 30, "p95_ms": 100.0},
+            "late_retraction_rebuild": {"max_ms": 4200.0},
+        }
+        failures = REL.evaluate_budgets(
+            metrics, BUDGETS, enforce_samples=False)
+        self.assertFalse(any("p99" in f for f in failures), failures)
+        metrics["accepted_answer_hook"]["100000"]["samples"] = 600
+        failures = REL.evaluate_budgets(metrics, BUDGETS)
+        self.assertIn(
+            "budget:accepted_answer_hook:p99:100000:55.967", failures)
+
+    def test_warm_scaling_ratio_below_noise_floor_does_not_fail(self):
+        metrics = {
+            "accepted_answer_hook": {
+                "0": {"samples": 200, "p95_ms": 0.5, "p99_ms": 3.0},
+                "1000": {"samples": 200, "p95_ms": 0.638, "p99_ms": 2.0},
+                "10000": {"samples": 200, "p95_ms": 0.5, "p99_ms": 3.0},
+                "100000": {"samples": 50, "p95_ms": 1.647, "p99_ms": 9.0},
+            },
+            "warm_review_scaling": {
+                "p95_ratio_100000_over_1000": 2.582,
+                "p95_100000_ms": 1.647,
+            },
+            "reward_completion": {"samples": 30, "p95_ms": 100.0},
+            "late_retraction_rebuild": {"max_ms": 4200.0},
+        }
+        failures = REL.evaluate_budgets(
+            metrics, BUDGETS, enforce_samples=False)
+        self.assertFalse(any("warm_review_scaling" in f for f in failures),
+                         failures)
+
     def test_late_retraction_hard_gate_and_target(self):
         budgets = {"budgets": {"late_retraction_rebuild": {
             "metric": "max_ms", "target": 8000.0, "hard_limit": 10000.0}}}
@@ -1184,6 +1226,54 @@ class BaselineAndPerfRuntimeTests(unittest.TestCase):
                          [0, 1000, 10000, 100000])
         self.assertEqual(
             budgets["budgets"]["accepted_answer_hook"]["min_samples"], 500)
+
+
+class PerfRuntimeNoiseGateTests(unittest.TestCase):
+    @staticmethod
+    def _metrics(*, samples_100k=50, samples_other=200, p95_100k=0.4,
+                 p99_100k=55.967, ratio=0.5):
+        return {
+            "accepted_answer_hook": {
+                "0": {"samples": samples_other, "p95_ms": 0.4,
+                      "p99_ms": 3.0},
+                "1000": {"samples": samples_other, "p95_ms": 0.8,
+                         "p99_ms": 3.0},
+                "10000": {"samples": samples_other, "p95_ms": 0.4,
+                          "p99_ms": 3.0},
+                "100000": {"samples": samples_100k, "p95_ms": p95_100k,
+                           "p99_ms": p99_100k},
+            },
+            "warm_review_scaling": {
+                "p95_ratio_100000_over_1000": ratio,
+                "p95_100000_ms": p95_100k,
+            },
+            "reward_completion": {"samples": 600, "p95_ms": 100.0},
+            "late_retraction_rebuild": {"max_ms": 4200.0},
+            "warm_shell_open": {"p95_ms": 0.05},
+            "equivalence": {"0": True, "1000": True, "10000": True,
+                            "100000": True},
+        }
+
+    def test_nightly_p99_outlier_with_50_samples_is_not_a_gate(self):
+        failures = PERF._evaluate(self._metrics(), "nightly", False)
+        self.assertFalse(any("p99" in f for f in failures), failures)
+
+    def test_release_p99_outlier_with_500_samples_is_a_gate(self):
+        metrics = self._metrics(samples_100k=500, samples_other=500)
+        failures = PERF._evaluate(metrics, "release", False)
+        self.assertTrue(any("p99:100000" in f for f in failures), failures)
+
+    def test_warm_scaling_below_noise_floor_is_not_a_gate(self):
+        metrics = self._metrics(p95_100k=1.647, p99_100k=9.0, ratio=2.582)
+        failures = PERF._evaluate(metrics, "nightly", False)
+        self.assertFalse(any("warm_review_scaling" in f for f in failures),
+                         failures)
+
+    def test_warm_scaling_above_noise_floor_still_gates(self):
+        metrics = self._metrics(p95_100k=8.0, p99_100k=9.0, ratio=10.0)
+        failures = PERF._evaluate(metrics, "nightly", False)
+        self.assertTrue(any("warm_review_scaling" in f for f in failures),
+                        failures)
 
 
 class CountParsingTests(unittest.TestCase):
